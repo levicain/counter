@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Roach Monitoring Log</title>
+<style>
+  :root{
+    --paper:#eef1ef;
+    --ink:#16302e;
+    --ink-soft:#4a605d;
+    --line:#d3d8d4;
+    --adult:#c25b3a;      /* the metric that drives the decision */
+    --adult-soft:#e9cabb;
+    --nymph:#6f8f8a;
+    --nymph-soft:#cdd9d6;
+    --card:#f7f9f7;
+    --good:#3f7d57;
+    --bad:#c25b3a;
+    --flat:#8a7f5c;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.45;
+    padding:20px 16px 60px;
+    max-width:760px;margin:0 auto;
+  }
+  .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+  header{border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:20px}
+  .eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-soft);font-weight:600}
+  h1{font-size:23px;font-weight:700;letter-spacing:-.01em;margin:4px 0 6px}
+  .meta{font-size:13px;color:var(--ink-soft)}
+  .meta .mono{color:var(--ink);font-weight:600}
+
+  /* summary cards */
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:18px 0 22px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:11px 10px}
+  .card .label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft);font-weight:600}
+  .card .num{font-size:24px;font-weight:700;margin-top:3px;letter-spacing:-.02em}
+  .card.total .num{color:var(--ink)}
+  .card.month .num{color:var(--ink)}
+  .card.adults .num{color:var(--adult)}
+  .card.nymphs .num{color:var(--nymph)}
+  @media(max-width:560px){
+    .cards{grid-template-columns:repeat(2,1fr)}
+    .card .num{font-size:22px}
+  }
+
+  /* trend block (hero) */
+  .trend{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 14px 10px;margin-bottom:22px}
+  .trend-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:6px;flex-wrap:wrap}
+  .trend-title{font-size:13px;font-weight:700;letter-spacing:.01em}
+  .verdict{font-size:12px;font-weight:700;padding:3px 9px;border-radius:20px;white-space:nowrap}
+  .verdict.good{background:#dceae1;color:var(--good)}
+  .verdict.bad{background:#f3ddd4;color:var(--bad)}
+  .verdict.flat{background:#ece6d3;color:var(--flat)}
+  .legend{display:flex;gap:16px;font-size:11px;color:var(--ink-soft);margin:2px 0 8px}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .swatch{width:10px;height:10px;border-radius:2px;display:inline-block}
+  .chart-wrap{width:100%;overflow:hidden}
+  svg{display:block;width:100%;height:auto}
+  .empty-chart{font-size:13px;color:var(--ink-soft);padding:26px 6px;text-align:center}
+
+  /* form */
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 14px;margin-bottom:22px}
+  .panel h2{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft);margin-bottom:12px;font-weight:700}
+  .form-row{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;align-items:end}
+  @media(max-width:560px){.form-row{grid-template-columns:1fr 1fr;gap:9px}.form-row .date-field{grid-column:1/-1}}
+  .field label{display:block;font-size:11px;font-weight:600;color:var(--ink-soft);margin-bottom:4px}
+  .field input{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);font-size:15px;font-family:inherit}
+  .field input:focus{outline:2px solid var(--adult);outline-offset:1px;border-color:var(--adult)}
+  .field input.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .btn{margin-top:12px;width:100%;padding:11px;border:none;border-radius:7px;background:var(--ink);color:#fff;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
+  .btn:hover{background:#0d211f}
+  .hint{font-size:11.5px;color:var(--ink-soft);margin-top:8px}
+
+  /* log table */
+  .log h2{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft);margin-bottom:10px;font-weight:700}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{text-align:left;font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-soft);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+  th.r,td.r{text-align:right}
+  td{padding:8px;border-bottom:1px solid var(--line)}
+  tr:last-child td{border-bottom:none}
+  .day-total{font-weight:700}
+  .del{background:none;border:none;color:var(--ink-soft);cursor:pointer;font-size:15px;line-height:1;padding:2px 4px;border-radius:4px}
+  .del:hover{color:var(--bad);background:#f3ddd4}
+  .empty-log{font-size:13px;color:var(--ink-soft);padding:18px 4px;text-align:center}
+  footer{margin-top:24px;font-size:11px;color:var(--ink-soft);text-align:center;line-height:1.6}
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">German Cockroach · Treatment Monitoring</div>
+  <h1>Sighting Log</h1>
+  <div class="meta">Started <span class="mono" id="startDate">Jun 19, 2026</span> · Day <span class="mono" id="dayCount">—</span> of tracking</div>
+</header>
+
+<div class="cards">
+  <div class="card total"><div class="label">Total seen</div><div class="num mono" id="totalSeen">0</div></div>
+  <div class="card month"><div class="label">This month</div><div class="num mono" id="monthSeen">0</div></div>
+  <div class="card adults"><div class="label">Adults total</div><div class="num mono" id="adultTotal">0</div></div>
+  <div class="card nymphs"><div class="label">Nymphs total</div><div class="num mono" id="nymphTotal">0</div></div>
+</div>
+
+<div class="trend">
+  <div class="trend-head">
+    <div class="trend-title">Adult trend &mdash; the number that decides everything</div>
+    <div class="verdict flat" id="verdict">Add data</div>
+  </div>
+  <div class="legend">
+    <span><i class="swatch" style="background:var(--adult)"></i>Adults</span>
+    <span><i class="swatch" style="background:var(--nymph)"></i>Nymphs (est.)</span>
+  </div>
+  <div class="chart-wrap" id="chartWrap">
+    <div class="empty-chart">Log a day below to start the trend line.</div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Log a day</h2>
+  <div class="form-row">
+    <div class="field date-field">
+      <label for="dDate">Date</label>
+      <input type="date" id="dDate">
+    </div>
+    <div class="field">
+      <label for="dAdults">Adults seen</label>
+      <input type="number" min="0" step="1" id="dAdults" class="mono" placeholder="0" inputmode="numeric">
+    </div>
+    <div class="field">
+      <label for="dNymphs">Nymphs (est.)</label>
+      <input type="number" min="0" step="1" id="dNymphs" class="mono" placeholder="0" inputmode="numeric">
+    </div>
+  </div>
+  <button class="btn" id="saveBtn">Save day</button>
+  <div class="hint" id="formHint">Pick a date and enter counts. Re-saving the same date updates that day.</div>
+</div>
+
+<div class="log">
+  <h2>Daily log</h2>
+  <div id="logArea"><div class="empty-log">No entries yet.</div></div>
+</div>
+
+<footer>
+  Data saves automatically on this device. Watch the slope of the adult line, not any single day:
+  three sessions trending down = winning; flat or rising = time to call a pro.
+</footer>
+
+<script>
+const KEY='roach_log_v1';
+const START=new Date(2026,5,19); // Jun 19, 2026
+let entries={}; // {'YYYY-MM-DD': {a:Number, n:Number}}
+
+/* ---------- storage (browser localStorage — portable to any host) ---------- */
+function load(){
+  try{
+    const raw=localStorage.getItem(KEY);
+    if(raw) entries=JSON.parse(raw);
+  }catch(e){ entries={}; }
+}
+function save(){
+  try{ localStorage.setItem(KEY, JSON.stringify(entries)); }
+  catch(e){ /* private mode or storage full — runs in-memory for the session */ }
+}
+
+/* ---------- helpers ---------- */
+function todayStr(){
+  const d=new Date();
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function parse(s){const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d);}
+function fmt(s){return parse(s).toLocaleDateString('en-US',{month:'short',day:'numeric'});}
+function sortedKeys(){return Object.keys(entries).sort();}
+
+/* ---------- render ---------- */
+function render(){
+  const keys=sortedKeys();
+  let ta=0,tn=0,month=0;
+  const now=new Date(), cm=now.getMonth(), cy=now.getFullYear();
+  keys.forEach(k=>{
+    const e=entries[k]; ta+=e.a; tn+=e.n;
+    const d=parse(k);
+    if(d.getMonth()===cm&&d.getFullYear()===cy) month+=e.a+e.n;
+  });
+  document.getElementById('totalSeen').textContent=ta+tn;
+  document.getElementById('monthSeen').textContent=month;
+  document.getElementById('adultTotal').textContent=ta;
+  document.getElementById('nymphTotal').textContent=tn;
+
+  const days=Math.floor((new Date(todayStr())-START)/86400000)+1;
+  document.getElementById('dayCount').textContent=days>0?days:1;
+
+  renderChart(keys);
+  renderVerdict(keys);
+  renderLog(keys);
+}
+
+function renderVerdict(keys){
+  const v=document.getElementById('verdict');
+  if(keys.length<2){v.className='verdict flat';v.textContent=keys.length?'Need 2+ days':'Add data';return;}
+  const a=keys.map(k=>entries[k].a);
+  const half=Math.max(1,Math.floor(a.length/2));
+  const early=a.slice(0,half), late=a.slice(-half);
+  const avg=arr=>arr.reduce((s,x)=>s+x,0)/arr.length;
+  const e=avg(early), l=avg(late);
+  if(l<e*0.85){v.className='verdict good';v.textContent='↓ Trending down';}
+  else if(l>e*1.15){v.className='verdict bad';v.textContent='↑ Trending up — pro';}
+  else{v.className='verdict flat';v.textContent='→ Holding flat';}
+}
+
+function renderChart(keys){
+  const wrap=document.getElementById('chartWrap');
+  if(keys.length===0){wrap.innerHTML='<div class="empty-chart">Log a day below to start the trend line.</div>';return;}
+  const W=680,H=220,pl=34,pr=14,pt=14,pb=34;
+  const iw=W-pl-pr, ih=H-pt-pb;
+  const aVals=keys.map(k=>entries[k].a);
+  const nVals=keys.map(k=>entries[k].n);
+  const maxV=Math.max(5,...aVals,...nVals);
+  const n=keys.length;
+  const x=i=> n===1 ? pl+iw/2 : pl+(iw*i/(n-1));
+  const y=v=> pt+ih-(ih*v/maxV);
+
+  // gridlines (4)
+  let grid='',ylab='';
+  for(let g=0;g<=4;g++){
+    const val=Math.round(maxV*g/4);
+    const yy=y(val);
+    grid+=`<line x1="${pl}" y1="${yy}" x2="${W-pr}" y2="${yy}" stroke="var(--line)" stroke-width="1"/>`;
+    ylab+=`<text x="${pl-6}" y="${yy+4}" text-anchor="end" font-size="10" fill="var(--ink-soft)" font-family="monospace">${val}</text>`;
+  }
+  // x labels (first, mid, last to avoid crowding)
+  let xlab='';
+  const idxs=n<=4?keys.map((_,i)=>i):[0,Math.floor((n-1)/2),n-1];
+  [...new Set(idxs)].forEach(i=>{
+    xlab+=`<text x="${x(i)}" y="${H-12}" text-anchor="middle" font-size="10" fill="var(--ink-soft)" font-family="monospace">${fmt(keys[i])}</text>`;
+  });
+
+  function line(vals,color,w){
+    if(n===1){return `<circle cx="${x(0)}" cy="${y(vals[0])}" r="4" fill="${color}"/>`;}
+    let d='';vals.forEach((v,i)=>{d+=(i?'L':'M')+x(i)+' '+y(v)+' ';});
+    let dots=vals.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="${color}"/>`).join('');
+    return `<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
+  }
+  // area under adults for emphasis
+  let area='';
+  if(n>1){
+    let d='M'+x(0)+' '+y(aVals[0])+' ';
+    aVals.forEach((v,i)=>{if(i)d+='L'+x(i)+' '+y(v)+' ';});
+    d+='L'+x(n-1)+' '+(pt+ih)+' L'+x(0)+' '+(pt+ih)+' Z';
+    area=`<path d="${d}" fill="var(--adult-soft)" opacity="0.45"/>`;
+  }
+
+  wrap.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Adult and nymph sightings over time">
+    ${grid}${ylab}
+    ${area}
+    ${line(nVals,'var(--nymph)',2)}
+    ${line(aVals,'var(--adult)',2.6)}
+    ${xlab}
+  </svg>`;
+}
+
+function renderLog(keys){
+  const area=document.getElementById('logArea');
+  if(keys.length===0){area.innerHTML='<div class="empty-log">No entries yet.</div>';return;}
+  let rows='';
+  [...keys].reverse().forEach(k=>{
+    const e=entries[k];
+    rows+=`<tr>
+      <td class="mono">${fmt(k)}</td>
+      <td class="r mono" style="color:var(--adult);font-weight:600">${e.a}</td>
+      <td class="r mono" style="color:var(--nymph);font-weight:600">${e.n}</td>
+      <td class="r mono day-total">${e.a+e.n}</td>
+      <td class="r"><button class="del" data-k="${k}" aria-label="Delete ${fmt(k)}">✕</button></td>
+    </tr>`;
+  });
+  area.innerHTML=`<table>
+    <thead><tr><th>Date</th><th class="r">Adults</th><th class="r">Nymphs</th><th class="r">Day total</th><th></th></tr></thead>
+    <tbody>${rows}</tbody></table>`;
+  area.querySelectorAll('.del').forEach(b=>{
+    b.onclick=async()=>{ delete entries[b.dataset.k]; await save(); render(); };
+  });
+}
+
+/* ---------- form ---------- */
+function prefill(){
+  const k=document.getElementById('dDate').value;
+  const hint=document.getElementById('formHint');
+  if(entries[k]){
+    document.getElementById('dAdults').value=entries[k].a;
+    document.getElementById('dNymphs').value=entries[k].n;
+    hint.textContent='Editing an existing day. Saving overwrites these counts.';
+  }else{
+    hint.textContent='New day. Re-saving the same date later updates it.';
+  }
+}
+document.getElementById('dDate').addEventListener('change',prefill);
+
+document.getElementById('saveBtn').onclick=async()=>{
+  const k=document.getElementById('dDate').value;
+  if(!k){alert('Pick a date first.');return;}
+  const a=parseInt(document.getElementById('dAdults').value||'0',10);
+  const n=parseInt(document.getElementById('dNymphs').value||'0',10);
+  entries[k]={a:isNaN(a)?0:a, n:isNaN(n)?0:n};
+  await save();
+  document.getElementById('dAdults').value='';
+  document.getElementById('dNymphs').value='';
+  render();
+  document.getElementById('formHint').textContent='Saved '+fmt(k)+'.';
+};
+
+/* ---------- init ---------- */
+(async function(){
+  await load();
+  document.getElementById('dDate').value=todayStr();
+  prefill();
+  render();
+})();
+</script>
+</body>
+</html>
